@@ -7,7 +7,7 @@
 #   - gosu is removed: it only switches from root to mysql, and the image runs as mysql (999:999) from the start,
 #     so the entrypoint never calls it.
 # The upstream image is pinned by digest; Dependabot proposes 8.4 patch releases.
-FROM docker.io/library/mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+FROM docker.io/library/mysql:26.10.0.1@sha256:93c94e990e630c23f5ad4858b2c0484db7679c931b5cde924783c0cdc312223e
 
 USER root
 RUN set -eux; \
