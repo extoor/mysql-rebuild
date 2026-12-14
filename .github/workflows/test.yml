@@ -1,0 +1,78 @@
+# Reusable test of the image (called by image.yml): build for linux/amd64 into the runner's Docker, scan it with trivy
+# (any HIGH or CRITICAL finding fails), check that mysqld kept the upstream version and that MySQL Shell and gosu are
+# gone, then run it the way it is deployed (read-only, user 999, no capabilities, root password from a file) and fail
+# unless it initialises, answers a query as root and the health check command works. Nothing is pushed here.
+name: test
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release (Dockerfile, release.env)
+        id: rel
+        run: ./release.sh | tee -a "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Test build (linux/amd64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          pull: true
+          load: true
+          tags: mysql:scan
+      - name: trivy (HIGH, CRITICAL, fixed or not)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro \
+            aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
+            image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret --no-progress mysql:scan
+      - name: Upstream mysqld, no MySQL Shell, no gosu, not root
+        env:
+          VERSION: ${{ steps.rel.outputs.version }}
+        run: |
+          test "$(docker image inspect -f '{{.Config.User}}' mysql:scan)" = 999:999
+          have=$(docker run --rm --entrypoint mysqld mysql:scan --version)
+          echo "$have"
+          case "$have" in *" $VERSION "* | *" $VERSION-"* | *" $VERSION."*) ;; *) echo "mysqld is not $VERSION"; exit 1 ;; esac
+          if docker run --rm --entrypoint sh mysql:scan -c 'command -v mysqlsh || command -v gosu'; then
+            echo "mysqlsh or gosu is still in the image"; exit 1
+          fi
+      - name: Runs read-only as 999, initialises, answers as root, health check works
+        env:
+          VERSION: ${{ steps.rel.outputs.version }}
+        run: |
+          # throw-away root password for this run only, given as a file the way it is deployed
+          dir=$(mktemp -d)
+          openssl rand -hex 24 >"$dir/root"
+          chmod 0444 "$dir/root"
+          docker run -d --name mysql-test --read-only --user 999:999 --cap-drop ALL \
+            --security-opt no-new-privileges --memory 1g --pids-limit 512 \
+            --tmpfs /var/lib/mysql:size=1g,uid=999,gid=999,mode=0700 \
+            --tmpfs /var/run/mysqld:size=1m,uid=999,gid=999,mode=0755 \
+            --tmpfs /tmp:size=64m,uid=999,gid=999,mode=0700 \
+            -v "$dir/root:/run/secrets/mysql_root_password:ro" \
+            -e MYSQL_ROOT_PASSWORD_FILE=/run/secrets/mysql_root_password \
+            mysql:scan
+          ok=''
+          for _ in $(seq 1 90); do
+            if docker logs mysql-test 2>&1 | grep -q 'port: 3306  MySQL Community Server'; then ok=1; break; fi
+            sleep 2
+          done
+          docker logs mysql-test 2>&1 | tail -n 30
+          test -n "$ok"
+          docker exec mysql-test mysqladmin ping --silent
+          got=$(docker exec mysql-test sh -c \
+            'MYSQL_PWD=$(cat /run/secrets/mysql_root_password) exec mysql --user=root -N -e "SELECT VERSION()"')
+          echo "SELECT VERSION(): $got"
+          case "$got" in "$VERSION"*) ;; *) echo "unexpected version"; exit 1 ;; esac
+          docker rm -f mysql-test
+          rm -rf "$dir"

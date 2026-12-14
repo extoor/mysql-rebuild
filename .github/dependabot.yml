@@ -1,0 +1,15 @@
+# The MySQL base image (Dockerfile FROM): only 8.4 patch releases, merged by hand with a CHANGELOG entry; the GitHub
+# Actions: merged automatically when the test is green and the update is not major (see image.yml).
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: mysql
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
