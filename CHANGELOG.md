@@ -3,6 +3,14 @@
 One entry per image release tag (`<mysql-version>-sec[-r<n>]`, see release.env); the top one must match the Dockerfile
 and release.env (checked by the checks workflow).
 
+## 8.4.13-sec-r2
+
+2026-12-20
+
+- Rebuild for Oracle Linux package fixes released since r1: glibc (CVE-2026-146838) and libxml2
+  (CVE-2026-137067, -137068, -137072, -137073, -137075), all HIGH.
+- Dependabot: the MySQL ignore rule names the image `library/mysql`, so 26.x (Innovation) is no longer proposed.
+
 ## 8.4.13-sec
 
 2026-12-14

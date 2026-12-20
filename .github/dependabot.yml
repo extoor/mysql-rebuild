@@ -7,7 +7,8 @@ updates:
     schedule:
       interval: weekly
     ignore:
-      - dependency-name: mysql
+      # Dependabot names Docker Hub official images with the library/ prefix (a plain "mysql" did not match: PR #1)
+      - dependency-name: library/mysql
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
   - package-ecosystem: github-actions
     directory: /
